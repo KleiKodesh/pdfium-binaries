@@ -14,8 +14,8 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
-      RUN_ID: '52956110738'
-      TAG: kleikodesh-8193-1
+      RUN_ID: '52960869384'
+      TAG: kleikodesh-8193-2
     steps:
       - run: |
           sha=$(gh run view "$RUN_ID" --json headSha --jq .headSha)
