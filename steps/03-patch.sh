@@ -20,6 +20,9 @@ pushd "${SOURCE}"
 # apply llamaparse source changes prior to platform build patches
 apply_patch "$PATCHES/llamaparse/pdfium.patch"
 
+# KleiKodesh: right-to-left words shown from right to left keep their order
+apply_patch "$PATCHES/kleikodesh/rtl-word-order.patch"
+
 # Vendored mimalloc (see third_party/mimalloc/README.llamaparse.md). Copied
 # rather than patched in: it is third-party source, not a diff of PDFium.
 rm -rf third_party/mimalloc

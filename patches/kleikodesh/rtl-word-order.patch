@@ -1,0 +1,162 @@
+--- a/core/fpdftext/cpdf_textpage.cpp
++++ b/core/fpdftext/cpdf_textpage.cpp
+@@ -183,6 +183,149 @@
+          CFX_BidiChar::Direction::kRight;
+ }
+ 
++// KleiKodesh change.
++// CPDF_TextPage::CloseTempLine() expects a line's characters from left to
++// right, and reverses right-to-left text into logical order. Some producers
++// (OCR text layers) show a line's words from right to left, with the letters
++// inside each word from left to right: the reversal then puts the words in
++// reverse order. Puts the words of such a line from left to right. Any other
++// line is left as it is.
++void SortRightToLeftWords(pdfium::span<wchar_t> text,
++                          std::vector<CPDF_TextPage::CharInfo>& chars) {
++  struct Word {
++    size_t start;
++    size_t count;
++    float left;
++    float right;
++  };
++
++  const auto is_rtl_letter = [](wchar_t c) {
++    const BidiClass bidi_class = pdfium::unicode::GetBidiClass(c);
++    return bidi_class == BidiClass::kR || bidi_class == BidiClass::kAL;
++  };
++
++  // The usual line ends here: no two right-to-left words that go leftwards.
++  bool has_leftward_words = false;
++  bool in_word = false;
++  bool has_previous = false;
++  float previous_x = 0;
++  for (size_t i = 0; i < text.size() && !has_leftward_words; ++i) {
++    if (text[i] == L' ') {
++      in_word = false;
++    } else if (!in_word && is_rtl_letter(text[i])) {
++      const float x = chars[i].origin().x;
++      has_leftward_words = has_previous && x < previous_x;
++      previous_x = x;
++      has_previous = true;
++      in_word = true;
++    }
++  }
++  if (!has_leftward_words) {
++    return;
++  }
++
++  std::vector<Word> words;
++  std::vector<size_t> spaces;
++  size_t rightward_letters = 0;
++  size_t leftward_letters = 0;
++  float bottom = 0;
++  float top = 0;
++  bool previous_is_letter = false;
++  in_word = false;
++  for (size_t i = 0; i < text.size(); ++i) {
++    if (text[i] == L' ') {
++      spaces.push_back(i);
++      in_word = false;
++      previous_is_letter = false;
++      continue;
++    }
++
++    const CPDF_TextPage::CharInfo& info = chars[i];
++    const CFX_Matrix& matrix = info.matrix();
++    // Only upright horizontal text. /ActualText is in logical order already.
++    if (info.char_type() == CPDF_TextPage::CharType::kActualText ||
++        matrix.a <= 0 || matrix.d <= 0 ||
++        fabsf(matrix.b) > 0.1f * matrix.a ||
++        fabsf(matrix.c) > 0.1f * matrix.d) {
++      return;
++    }
++
++    const float x = info.origin().x;
++    if (words.empty()) {
++      bottom = info.char_box().bottom;
++      top = info.char_box().top;
++    } else if (info.char_box().bottom > top || info.char_box().top < bottom) {
++      // Not one line of text.
++      return;
++    }
++    if (is_rtl_letter(text[i])) {
++      bottom = std::min(bottom, info.char_box().bottom);
++      top = std::max(top, info.char_box().top);
++      if (previous_is_letter) {
++        ++(x >= chars[i - 1].origin().x ? rightward_letters
++                                        : leftward_letters);
++      }
++      previous_is_letter = true;
++    } else {
++      previous_is_letter = false;
++    }
++
++    if (!in_word) {
++      words.push_back({i, 0, x, x});
++      in_word = true;
++    }
++    Word& word = words.back();
++    ++word.count;
++    word.left = std::min(word.left, x);
++    word.right = std::max(word.right, x);
++  }
++
++  // Letters that go leftwards too are in logical order: another case.
++  if (leftward_letters * 10 > rightward_letters) {
++    return;
++  }
++
++  std::stable_sort(words.begin(), words.end(), [](const Word& a, const Word& b) {
++    return a.left < b.left;
++  });
++  for (size_t i = 1; i < words.size(); ++i) {
++    if (words[i].left < words[i - 1].right) {
++      // Words on top of each other: their order is not known.
++      return;
++    }
++  }
++
++  // The words in their new order, with the line's spaces between them.
++  const bool starts_with_space = text.back() == L' ';
++  std::vector<wchar_t> new_text;
++  std::vector<CPDF_TextPage::CharInfo> new_chars;
++  new_text.reserve(text.size());
++  new_chars.reserve(text.size());
++  const auto append_space = [&] {
++    if (!spaces.empty()) {
++      new_text.push_back(L' ');
++      new_chars.push_back(chars[spaces.back()]);
++      spaces.pop_back();
++    }
++  };
++  if (starts_with_space) {
++    append_space();
++  }
++  for (size_t i = 0; i < words.size(); ++i) {
++    if (i > 0) {
++      append_space();
++    }
++    for (size_t j = 0; j < words[i].count; ++j) {
++      new_text.push_back(text[words[i].start + j]);
++      new_chars.push_back(chars[words[i].start + j]);
++    }
++  }
++  append_space();
++  CHECK_EQ(new_text.size(), text.size());
++  std::copy(new_text.begin(), new_text.end(), text.begin());
++  chars = std::move(new_chars);
++}
++
+ int GetCharWidth(uint32_t charCode, CPDF_Font* font) {
+   if (charCode == CPDF_Font::kInvalidCharCode) {
+     return 0;
+@@ -867,6 +1010,9 @@
+     temp_text_buf_.Delete(write_index, text_span.size() - write_index);
+   }
+ 
++  // KleiKodesh change.
++  SortRightToLeftWords(temp_text_buf_.GetWideSpan(), temp_char_list_);
++
+   // LlamaParse change.
+   // The bidi loop below appends every temp char into `char_list_`. On dense
+   // pages a single temp line can hold millions of CharInfos (~88 bytes each);
