@@ -1,5 +1,5 @@
 name: KleiKodesh release
-# Publishes the DLL of one "KleiKodesh Windows x64" run (RUN_ID) as a pre-release. Change RUN_ID and TAG for the next one.
+# Publishes the DLL of one "KleiKodesh Windows x64" run (RUN_ID) as a pre-release. For the next one: push the tag on the commit it was built from, then change RUN_ID and TAG.
 on:
   push:
     branches: [kleikodesh]
@@ -18,9 +18,8 @@ jobs:
       TAG: kleikodesh-8193-2
     steps:
       - run: |
-          sha=$(gh run view "$RUN_ID" --json headSha --jq .headSha)
           gh run download "$RUN_ID" -n pdfium-win-x64 -D out
           tar -czf pdfium-win-x64.tgz -C out .
           sha256sum pdfium-win-x64.tgz out/bin/pdfium.dll | tee sums.txt
-          gh release create "$TAG" pdfium-win-x64.tgz --target "$sha" --prerelease --title "PDFium 160.0.8193, Hebrew word order (test build)" \
+          gh release create "$TAG" pdfium-win-x64.tgz --verify-tag --prerelease --title "PDFium 160.0.8193, Hebrew word order (test build)" \
             --notes "chromium/8193 with patches/kleikodesh/rtl-word-order.patch, built by run $RUN_ID. $(cat sums.txt)"
