@@ -1,0 +1,18 @@
+name: KleiKodesh Windows x64
+# pdfium.dll for KleiKodeshProject: the PDFium version it ships, with patches/kleikodesh.
+on:
+  workflow_dispatch:
+  push:
+    branches: [kleikodesh]
+    paths: ['patches/**', 'steps/**', '.github/workflows/kleikodesh.yml']
+concurrency:
+  group: kleikodesh-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    uses: ./.github/workflows/build.yml
+    with:
+      branch: chromium/8193
+      version: 160.0.8193.0
+      target_os: win
+      target_cpu: x64
