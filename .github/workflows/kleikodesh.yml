@@ -5,6 +5,9 @@ on:
   push:
     branches: [kleikodesh]
     paths: ['patches/**', 'steps/**', '.github/workflows/kleikodesh.yml']
+permissions:
+  contents: read
+  actions: write
 concurrency:
   group: kleikodesh-${{ github.ref }}
   cancel-in-progress: true
