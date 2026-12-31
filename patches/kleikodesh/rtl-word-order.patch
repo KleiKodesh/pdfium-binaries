@@ -1,6 +1,6 @@
 --- a/core/fpdftext/cpdf_textpage.cpp
 +++ b/core/fpdftext/cpdf_textpage.cpp
-@@ -183,6 +183,151 @@
+@@ -183,6 +183,160 @@
           CFX_BidiChar::Direction::kRight;
  }
  
@@ -11,8 +11,10 @@
 +// inside each word from left to right: the reversal then puts the words in
 +// reverse order. Puts the words of such a line from left to right. Any other
 +// line is left as it is.
-+void SortRightToLeftWords(pdfium::span<wchar_t> text,
-+                          std::vector<CPDF_TextPage::CharInfo>& chars) {
++void SortRightToLeftWords(WideTextBuffer& buffer,
++                          std::vector<CPDF_TextPage::CharInfo>& chars,
++                          bool rtl) {
++  pdfium::span<wchar_t> text = buffer.GetWideSpan();
 +  struct Word {
 +    size_t start;
 +    size_t count;
@@ -42,6 +44,13 @@
 +    }
 +  }
 +  if (!has_leftward_words) {
++    return;
++  }
++
++  // Only a right-to-left line is turned around; in a left-to-right one the
++  // words stay as they were shown.
++  if (!rtl && CFX_BidiString(buffer.MakeString(), /*auto_order=*/true)
++                      .OverallDirection() != CFX_BidiChar::Direction::kRight) {
 +    return;
 +  }
 +
@@ -152,17 +161,12 @@
  int GetCharWidth(uint32_t charCode, CPDF_Font* font) {
    if (charCode == CPDF_Font::kInvalidCharCode) {
      return 0;
-@@ -880,6 +1025,13 @@
+@@ -880,6 +1034,8 @@
        char_list_.size() + temp_char_list_.size() > char_list_.capacity()) {
      char_list_.reserve(char_list_.size() + temp_char_list_.size());
    }
 +  // KleiKodesh change.
-+  // Only a right-to-left line is turned around below; in a left-to-right one
-+  // the words stay as they were shown.
-+  if (rtl_ || CFX_BidiString(temp_text_buf_.MakeString(), /*auto_order=*/true)
-+                      .OverallDirection() == CFX_BidiChar::Direction::kRight) {
-+    SortRightToLeftWords(temp_text_buf_.GetWideSpan(), temp_char_list_);
-+  }
++  SortRightToLeftWords(temp_text_buf_, temp_char_list_, rtl_);
    const WideString str = temp_text_buf_.MakeString();
    CFX_BidiString bidi(str, /*auto_order=*/true);
    if (rtl_) {
