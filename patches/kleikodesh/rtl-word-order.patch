@@ -1,6 +1,6 @@
 --- a/core/fpdftext/cpdf_textpage.cpp
 +++ b/core/fpdftext/cpdf_textpage.cpp
-@@ -183,6 +183,149 @@
+@@ -183,6 +183,151 @@
           CFX_BidiChar::Direction::kRight;
  }
  
@@ -51,13 +51,14 @@
 +  size_t leftward_letters = 0;
 +  float bottom = 0;
 +  float top = 0;
-+  bool previous_is_letter = false;
++  // The letter before in the same word; vowel points between do not count.
++  const CPDF_TextPage::CharInfo* previous_letter = nullptr;
 +  in_word = false;
 +  for (size_t i = 0; i < text.size(); ++i) {
 +    if (text[i] == L' ') {
 +      spaces.push_back(i);
 +      in_word = false;
-+      previous_is_letter = false;
++      previous_letter = nullptr;
 +      continue;
 +    }
 +
@@ -72,6 +73,9 @@
 +    }
 +
 +    const float x = info.origin().x;
++    if (!std::isfinite(x)) {
++      return;
++    }
 +    if (words.empty()) {
 +      bottom = info.char_box().bottom;
 +      top = info.char_box().top;
@@ -82,13 +86,11 @@
 +    if (is_rtl_letter(text[i])) {
 +      bottom = std::min(bottom, info.char_box().bottom);
 +      top = std::max(top, info.char_box().top);
-+      if (previous_is_letter) {
-+        ++(x >= chars[i - 1].origin().x ? rightward_letters
-+                                        : leftward_letters);
++      if (previous_letter) {
++        ++(x >= previous_letter->origin().x ? rightward_letters
++                                            : leftward_letters);
 +      }
-+      previous_is_letter = true;
-+    } else {
-+      previous_is_letter = false;
++      previous_letter = &info;
 +    }
 +
 +    if (!in_word) {
@@ -150,13 +152,17 @@
  int GetCharWidth(uint32_t charCode, CPDF_Font* font) {
    if (charCode == CPDF_Font::kInvalidCharCode) {
      return 0;
-@@ -867,6 +1010,9 @@
-     temp_text_buf_.Delete(write_index, text_span.size() - write_index);
+@@ -880,6 +1025,13 @@
+       char_list_.size() + temp_char_list_.size() > char_list_.capacity()) {
+     char_list_.reserve(char_list_.size() + temp_char_list_.size());
    }
- 
 +  // KleiKodesh change.
-+  SortRightToLeftWords(temp_text_buf_.GetWideSpan(), temp_char_list_);
-+
-   // LlamaParse change.
-   // The bidi loop below appends every temp char into `char_list_`. On dense
-   // pages a single temp line can hold millions of CharInfos (~88 bytes each);
++  // Only a right-to-left line is turned around below; in a left-to-right one
++  // the words stay as they were shown.
++  if (rtl_ || CFX_BidiString(temp_text_buf_.MakeString(), /*auto_order=*/true)
++                      .OverallDirection() == CFX_BidiChar::Direction::kRight) {
++    SortRightToLeftWords(temp_text_buf_.GetWideSpan(), temp_char_list_);
++  }
+   const WideString str = temp_text_buf_.MakeString();
+   CFX_BidiString bidi(str, /*auto_order=*/true);
+   if (rtl_) {
